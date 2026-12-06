@@ -6,10 +6,12 @@ use App\Http\Requests\StoreOrderRequest;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\PriceTier;
+use App\Models\Product;
 use App\Services\CustomerLoanService;
 use App\Services\InventoryService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class OrderController extends Controller
 {
@@ -27,28 +29,28 @@ class OrderController extends Controller
         return DB::transaction(function () use ($validated, $inventoryService, $customerLoanService, $userId) {
             $totalRefillQty = collect($validated['items'])->sum('quantity');
 
-            // 1. Tangani Quick Add jika ada pelanggan baru
-            $customerId = $validated['customer_id'] ?? null;
-            if (!$customerId && !empty($validated['new_customer']['name'])) {
-                $newCust = Customer::create([
-                    'name' => $validated['new_customer']['name'],
-                    'whatsapp_number' => $validated['new_customer']['whatsapp_number'],
-                    'address' => $validated['new_customer']['address'] ?? null,
-                    'borrowed_gallons' => 0,
-                ]);
-                $customerId = $newCust->id;
-            }
+            // 1. Tangani Quick Add jika ada pelanggan baru (cek duplikasi nomor WhatsApp)
+            $customerId = $this->resolveCustomerId($validated);
 
-            // 2. Kalkulasi Server-Side untuk items, subtotal, dan mutasi galon pinjaman
+            // 2. Validasi jenis produk & kalkulasi server-side untuk items, subtotal, dan mutasi galon pinjaman
             $totalAmount = 0;
             $gPinjam = 0;
             $gKembali = 0;
             $orderItemsData = [];
 
+            $productIds = collect($validated['items'])->pluck('product_id')->filter()->unique();
+            $products = Product::whereIn('id', $productIds)->get()->keyBy('id');
+
             $priceTierIds = collect($validated['items'])->pluck('price_tier_id')->filter()->unique();
             $priceTiers = PriceTier::whereIn('id', $priceTierIds)->get()->keyBy('id');
 
-            foreach ($validated['items'] as $item) {
+            foreach ($validated['items'] as $index => $item) {
+                $product = $products->get($item['product_id']);
+                if (!$product || $product->type !== 'isi_ulang') {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.product_id" => ['Endpoint isi ulang hanya menerima produk air isi ulang.'],
+                    ]);
+                }
                 $qty = (int) $item['quantity'];
                 $action = $item['gallon_action'];
                 $tier = !empty($item['price_tier_id']) ? $priceTiers->get($item['price_tier_id']) : null;
@@ -133,28 +135,42 @@ class OrderController extends Controller
         return DB::transaction(function () use ($validated, $inventoryService, $userId) {
             $totalNewGallonQty = collect($validated['items'])->sum('quantity');
 
-            // 1. Tangani Quick Add jika ada customer baru
-            $customerId = $validated['customer_id'] ?? null;
-            if (!$customerId && !empty($validated['new_customer']['name'])) {
-                $newCust = Customer::create([
-                    'name' => $validated['new_customer']['name'],
-                    'whatsapp_number' => $validated['new_customer']['whatsapp_number'],
-                    'address' => $validated['new_customer']['address'] ?? null,
-                    'borrowed_gallons' => 0,
-                ]);
-                $customerId = $newCust->id;
-            }
+            // 1. Tangani Quick Add jika ada customer baru (cek duplikasi nomor WhatsApp)
+            $customerId = $this->resolveCustomerId($validated);
 
-            // 2. Kalkulasi Server-Side untuk Galon Baru
+            // 2. Validasi jenis produk & kalkulasi server-side untuk Galon Baru
             $totalAmount = 0;
             $orderItemsData = [];
+
+            $productIds = collect($validated['items'])->pluck('product_id')->filter()->unique();
+            $products = Product::whereIn('id', $productIds)->get()->keyBy('id');
 
             $priceTierIds = collect($validated['items'])->pluck('price_tier_id')->filter()->unique();
             $priceTiers = PriceTier::whereIn('id', $priceTierIds)->get()->keyBy('id');
 
-            foreach ($validated['items'] as $item) {
-                $tier = $priceTiers->get($item['price_tier_id']);
+            foreach ($validated['items'] as $index => $item) {
+                $product = $products->get($item['product_id']);
                 $qty = (int) $item['quantity'];
+
+                if (!$product || $product->type !== 'galon_baru') {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.product_id" => ['Endpoint galon baru hanya menerima produk galon baru.'],
+                    ]);
+                }
+
+                if ($qty < 1) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.quantity" => ['Jumlah pembelian galon baru minimal 1.'],
+                    ]);
+                }
+
+                $tier = !empty($item['price_tier_id']) ? $priceTiers->get($item['price_tier_id']) : null;
+                if (!$tier) {
+                    throw ValidationException::withMessages([
+                        "items.{$index}.price_tier_id" => ['Tier harga galon baru wajib valid.'],
+                    ]);
+                }
+
                 $unitPrice = (float) $tier->price;
                 $subtotal = $qty * $unitPrice;
                 $totalAmount += $subtotal;
@@ -202,5 +218,33 @@ class OrderController extends Controller
                 ],
             ], 201);
         });
+    }
+
+    /**
+     * Resolve customer_id dari pilihan terdaftar atau quick-add (mencegah duplikasi nomor WhatsApp).
+     */
+    private function resolveCustomerId(array $validated): ?int
+    {
+        $customerId = $validated['customer_id'] ?? null;
+
+        if (!$customerId && !empty($validated['new_customer']['name'])) {
+            $whatsapp = Customer::normalizeWhatsapp($validated['new_customer']['whatsapp_number']);
+            $existing = Customer::whereIn('whatsapp_number', Customer::whatsappVariants($whatsapp))->first();
+
+            if ($existing) {
+                return $existing->id;
+            }
+
+            $newCust = Customer::create([
+                'name' => $validated['new_customer']['name'],
+                'whatsapp_number' => $whatsapp,
+                'address' => $validated['new_customer']['address'] ?? null,
+                'borrowed_gallons' => 0,
+            ]);
+
+            return $newCust->id;
+        }
+
+        return $customerId ? (int) $customerId : null;
     }
 }

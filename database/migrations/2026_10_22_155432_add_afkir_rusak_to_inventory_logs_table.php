@@ -7,6 +7,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (DB::getDriverName() !== 'mysql') {
+            return;
+        }
+
         DB::statement("ALTER TABLE inventory_logs MODIFY COLUMN reason ENUM(
             'transaksi',
             'rollback',
@@ -18,6 +22,10 @@ return new class extends Migration
 
     public function down(): void
     {
+        if (DB::getDriverName() !== 'mysql') {
+            return;
+        }
+
         DB::statement("ALTER TABLE inventory_logs MODIFY COLUMN reason ENUM(
             'transaksi',
             'rollback',
