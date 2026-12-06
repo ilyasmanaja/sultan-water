@@ -303,17 +303,19 @@ class InventoryService
             }
 
             // 1. Kurangi total galon milik depot (G_total)
-            $inventory->decrement('quantity', $quantity);
+            $inventory->quantity -= $quantity;
+            $inventory->save();
 
             // 2. Jika galon rusak saat dipinjam pelanggan, kurangi juga saldo pinjamannya (Gp)
             if ($customerId) {
-                $customer = Customer::findOrFail($customerId);
+                $customer = Customer::where('id', $customerId)->lockForUpdate()->firstOrFail();
                 if ($customer->borrowed_gallons < $quantity) {
                     throw ValidationException::withMessages([
                         'quantity' => ["Jumlah galon rusak melebihi saldo galon yang dipinjam pelanggan ini."],
                     ]);
                 }
-                $customer->decrement('borrowed_gallons', $quantity);
+                $customer->borrowed_gallons -= $quantity;
+                $customer->save();
             }
 
             // 3. Catat di tabel InventoryLog yang sudah ada

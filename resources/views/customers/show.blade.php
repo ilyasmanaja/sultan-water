@@ -21,16 +21,27 @@
 
 @section('header-actions')
     <div class="flex items-center gap-2">
-        <a href="{{ route('pos.dashboard') }}"
-            class="px-3.5 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
-            <i class="fa-solid fa-cash-register text-slate-500"></i>
-            <span>Kembali ke Kasir</span>
+        <a href="{{ route('admin.customers.edit', $customer->id) }}"
+            class="min-h-11 px-3.5 py-2 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-pen text-xs"></i>
+            <span>Ubah Data</span>
+        </a>
+        <a href="{{ route('admin.customers.index') }}"
+            class="min-h-11 px-3.5 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
+            <i class="fa-solid fa-arrow-left text-slate-500"></i>
+            <span>Daftar Pelanggan</span>
         </a>
     </div>
 @endsection
 
 @section('content')
     <div class="max-w-7xl mx-auto space-y-6">
+
+        @if (session('status'))
+            <div role="status" class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold">
+                {{ session('status') }}
+            </div>
+        @endif
 
         <!-- ========================================================================= -->
         <!-- 1. KARTU PROFIL PELANGGAN & SALDO PINJAMAN GALON (Gp)                     -->

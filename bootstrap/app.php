@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\RoleMiddleware;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -14,9 +15,14 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // 1. Daftarkan alias 'role' ke class RoleMiddleware
+        // 1. Daftarkan alias middleware dan cek status aktif pada setiap web request
         $middleware->alias([
             'role' => RoleMiddleware::class,
+            'active' => EnsureUserIsActive::class,
+        ]);
+
+        $middleware->web(append: [
+            EnsureUserIsActive::class,
         ]);
 
         // 2. Arahkan pengguna yang sudah login saat mengakses rute guest (/login)

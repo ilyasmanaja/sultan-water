@@ -186,13 +186,20 @@
                                 @endif
                             </td>
 
-                            <!-- Tombol Aksi Detail -->
+                            <!-- Tombol Aksi Detail & Edit -->
                             <td class="py-3.5 px-4 text-center whitespace-nowrap">
-                                <a href="{{ route('customers.show', $cust->id) }}"
-                                    class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-600 font-bold text-xs transition inline-flex items-center gap-1">
-                                    <i class="fa-solid fa-clock-rotate-left text-[10px]"></i>
-                                    <span>Riwayat Bulanan</span>
-                                </a>
+                                <div class="inline-flex items-center gap-1.5">
+                                    <a href="{{ route('customers.show', $cust->id) }}"
+                                        class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-600 font-bold text-xs transition inline-flex items-center gap-1">
+                                        <i class="fa-solid fa-clock-rotate-left text-[10px]"></i>
+                                        <span>Riwayat</span>
+                                    </a>
+                                    <a href="{{ route('admin.customers.edit', $cust->id) }}"
+                                        class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs transition inline-flex items-center gap-1">
+                                        <i class="fa-solid fa-pen text-[10px]"></i>
+                                        <span>Ubah</span>
+                                    </a>
+                                </div>
                             </td>
                         </tr>
                     @empty

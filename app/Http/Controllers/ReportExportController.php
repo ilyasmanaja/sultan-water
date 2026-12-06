@@ -63,6 +63,11 @@ class ReportExportController extends Controller
         $startDate = $request->input('start_date', Carbon::now()->startOfMonth()->toDateString());
         $endDate = $request->input('end_date', Carbon::now()->endOfMonth()->toDateString());
 
+        $request->validate([
+            'start_date' => ['nullable', 'date'],
+            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+        ]);
+
         $summary = $this->reportService->getFinancialSummary($startDate, $endDate);
 
         $startDateTime = Carbon::parse($startDate)->startOfDay();
@@ -244,8 +249,8 @@ class ReportExportController extends Controller
 
                 $sheet->setCellValue("A{$row}", $exp->expense_date->format('d/m/Y'));
                 $sheet->setCellValue("B{$row}", $catLabel);
-                $sheet->setCellValue("C{$row}", $exp->title);
-                $sheet->setCellValue("D{$row}", $exp->description ?: '-');
+                $sheet->setCellValue("C{$row}", $this->sanitizeSpreadsheetValue($exp->title));
+                $sheet->setCellValue("D{$row}", $this->sanitizeSpreadsheetValue($exp->description ?: '-'));
                 $sheet->setCellValue("E{$row}", (float) $exp->amount);
 
                 $sheet->getStyle("A{$row}:E{$row}")->applyFromArray($cellBorderStyle);
@@ -275,7 +280,7 @@ class ReportExportController extends Controller
             $sheet->setCellValue("A{$row}", 'SW-' . str_pad($ord->id, 5, '0', STR_PAD_LEFT));
             $sheet->setCellValue("B{$row}", $ord->created_at->format('d/m/Y H:i'));
             $sheet->setCellValue("C{$row}", $ord->order_type === 'ambil_sendiri' ? 'Ambil Sendiri' : 'Pesan Antar');
-            $sheet->setCellValue("D{$row}", $ord->customer->name ?? 'Pelanggan Umum');
+            $sheet->setCellValue("D{$row}", $this->sanitizeSpreadsheetValue($ord->customer->name ?? 'Pelanggan Umum'));
             $sheet->setCellValue("E{$row}", strtoupper($ord->payment_method));
             $sheet->setCellValue("F{$row}", (float) $ord->total_amount);
 
@@ -338,5 +343,20 @@ class ReportExportController extends Controller
             'endDate' => $endDate,
             'printedAt' => Carbon::now()->translatedFormat('d F Y H:i'),
         ]);
+    }
+
+    /**
+     * Mencegah Excel Formula Injection dengan memberi awalan tanda kutip tunggal
+     * pada teks yang diawali karakter formula (=, +, -, @, tab, CR).
+     */
+    private function sanitizeSpreadsheetValue(?string $value): string
+    {
+        $text = (string) ($value ?? '');
+
+        if ($text !== '' && preg_match('/^[=+\-@\t\r]/', $text) === 1) {
+            return "'" . $text;
+        }
+
+        return $text;
     }
 }

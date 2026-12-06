@@ -170,6 +170,15 @@
                     </a>
                 @endif
 
+                <!-- 9. Manajemen Akun Karyawan (Kasir) -->
+                @if (Route::has('admin.cashiers.index'))
+                    <a href="{{ route('admin.cashiers.index') }}"
+                        class="w-14 sm:w-16 md:w-[74px] py-1.5 md:py-2 rounded-2xl flex flex-col items-center justify-center shrink-0 transition text-center {{ request()->routeIs('admin.cashiers.*') ? 'bg-blue-600 text-white font-black shadow-sm shadow-blue-500/25' : 'bg-slate-50 md:bg-transparent text-slate-500 hover:bg-blue-50 hover:text-blue-600' }}">
+                        <i class="fa-solid fa-user-gear text-sm md:text-base"></i>
+                        <span class="text-[9px] md:text-[10px] mt-1 font-extrabold tracking-tight leading-none">Karyawan</span>
+                    </a>
+                @endif
+
             @else
                 <!-- ============================================================= -->
                 <!-- NAVIGASI ROLE KASIR / KURIR (RINGKAS & JELAS)                 -->

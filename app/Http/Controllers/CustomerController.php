@@ -4,8 +4,11 @@ namespace App\Http\Controllers;
 
 use App\Models\Customer;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
 
 class CustomerController extends Controller
 {
@@ -24,12 +27,18 @@ class CustomerController extends Controller
 
         // Escape karakter wildcard SQL (% dan _)
         $escapedQuery = addcslashes($query, '%_');
+        $normalizedWhatsapp = Customer::normalizeWhatsapp($query);
+        $escapedNormalized = addcslashes($normalizedWhatsapp, '%_');
 
         $customers = Customer::query()
             ->select('id', 'name', 'whatsapp_number', 'address', 'borrowed_gallons')
-            ->where(function ($q) use ($escapedQuery) {
+            ->where(function ($q) use ($escapedQuery, $escapedNormalized) {
                 $q->where('name', 'LIKE', "%{$escapedQuery}%")
                     ->orWhere('whatsapp_number', 'LIKE', "%{$escapedQuery}%");
+
+                if ($escapedNormalized !== '' && $escapedNormalized !== $escapedQuery) {
+                    $q->orWhere('whatsapp_number', 'LIKE', "%{$escapedNormalized}%");
+                }
             })
             ->orderBy('name', 'asc')
             ->limit(10)
@@ -64,9 +73,10 @@ class CustomerController extends Controller
         }
 
         $validated = $validator->validated();
+        $normalizedWhatsapp = Customer::normalizeWhatsapp($validated['whatsapp_number']);
 
-        // Cek apakah nomor WhatsApp sudah terdaftar (Pencegahan Duplikasi)
-        $existingCustomer = Customer::where('whatsapp_number', $validated['whatsapp_number'])->first();
+        // Cek apakah nomor WhatsApp sudah terdaftar (termasuk data lama format 08...)
+        $existingCustomer = Customer::whereIn('whatsapp_number', Customer::whatsappVariants($normalizedWhatsapp))->first();
 
         if ($existingCustomer) {
             return response()->json([
@@ -86,7 +96,7 @@ class CustomerController extends Controller
         // Buat pelanggan baru
         $customer = Customer::create([
             'name' => $validated['name'],
-            'whatsapp_number' => $validated['whatsapp_number'],
+            'whatsapp_number' => $normalizedWhatsapp,
             'address' => $validated['address'] ?? null,
             'borrowed_gallons' => 0,
         ]);
@@ -194,6 +204,53 @@ class CustomerController extends Controller
     public function show(\App\Models\Customer $customer): \Illuminate\View\View
     {
         return view('customers.show', compact('customer'));
+    }
+
+    /**
+     * Menampilkan form edit data pelanggan oleh Admin.
+     */
+    public function edit(Customer $customer): View
+    {
+        return view('customers.edit', compact('customer'));
+    }
+
+    /**
+     * Memperbarui data nama, nomor WhatsApp (dinormalisasi), dan alamat pelanggan oleh Admin.
+     */
+    public function update(Request $request, Customer $customer): RedirectResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'whatsapp_number' => ['required', 'regex:/^(08|628)[0-9]{8,13}$/'],
+            'address' => ['nullable', 'string', 'min:5', 'max:500'],
+        ], [
+            'name.required' => 'Nama pelanggan wajib diisi.',
+            'whatsapp_number.required' => 'Nomor WhatsApp wajib diisi.',
+            'whatsapp_number.regex' => 'Nomor WhatsApp harus diawali 08 atau 628 (10-15 digit).',
+            'address.min' => 'Alamat minimal 5 karakter jika diisi.',
+        ]);
+
+        $normalizedWhatsapp = Customer::normalizeWhatsapp($validated['whatsapp_number']);
+
+        $duplicateExists = Customer::whereIn('whatsapp_number', Customer::whatsappVariants($normalizedWhatsapp))
+            ->where('id', '!=', $customer->id)
+            ->exists();
+
+        if ($duplicateExists) {
+            throw ValidationException::withMessages([
+                'whatsapp_number' => ['Nomor WhatsApp ini sudah digunakan oleh pelanggan lain.'],
+            ]);
+        }
+
+        $customer->update([
+            'name' => $validated['name'],
+            'whatsapp_number' => $normalizedWhatsapp,
+            'address' => $validated['address'] ?? null,
+        ]);
+
+        return redirect()
+            ->route('customers.show', $customer->id)
+            ->with('status', 'Data pelanggan ' . $customer->name . ' berhasil diperbarui.');
     }
 
     /**

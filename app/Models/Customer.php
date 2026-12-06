@@ -35,4 +35,35 @@ class Customer extends Model
     {
         return $this->hasMany(Order::class);
     }
+
+    /**
+     * Menyeragamkan format nomor WhatsApp (awalan 08 -> 628) untuk mencegah duplikasi pelanggan.
+     */
+    public static function normalizeWhatsapp(string $number): string
+    {
+        $digits = preg_replace('/[^0-9]/', '', trim($number)) ?? '';
+
+        if (str_starts_with($digits, '08')) {
+            return '62' . substr($digits, 1);
+        }
+
+        return $digits;
+    }
+
+    /**
+     * Mengembalikan variasi format WhatsApp (628... dan 08...) untuk pencocokan data lama & baru.
+     *
+     * @return list<string>
+     */
+    public static function whatsappVariants(string $number): array
+    {
+        $normalized = self::normalizeWhatsapp($number);
+        $variants = [$normalized];
+
+        if (str_starts_with($normalized, '628')) {
+            $variants[] = '0' . substr($normalized, 2);
+        }
+
+        return array_values(array_unique(array_filter($variants)));
+    }
 }

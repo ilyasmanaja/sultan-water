@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Admin\CashierController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\OrderController;
@@ -39,6 +40,18 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     // Direktori Pelanggan & Pemantauan Galon Pinjaman (Gp)
     Route::prefix('admin/customers')->name('admin.customers.')->group(function () {
         Route::get('/', [CustomerController::class, 'index'])->name('index');
+        Route::get('/{customer}/edit', [CustomerController::class, 'edit'])->name('edit');
+        Route::put('/{customer}', [CustomerController::class, 'update'])->name('update');
+    });
+
+    // Manajemen Akun Karyawan (Kasir)
+    Route::prefix('admin/cashiers')->name('admin.cashiers.')->group(function () {
+        Route::get('/', [CashierController::class, 'index'])->name('index');
+        Route::get('/create', [CashierController::class, 'create'])->name('create');
+        Route::post('/', [CashierController::class, 'store'])->name('store');
+        Route::get('/{cashier}/edit', [CashierController::class, 'edit'])->name('edit');
+        Route::put('/{cashier}', [CashierController::class, 'update'])->name('update');
+        Route::patch('/{cashier}/toggle-status', [CashierController::class, 'toggleStatus'])->name('toggle-status');
     });
 
     Route::get('/admin/dashboard', [DashboardController::class, 'index'])->name('admin.dashboard');
@@ -87,6 +100,16 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::prefix('admin/reports/export')->name('admin.reports.export.')->group(function () {
         Route::get('/pdf', [ReportExportController::class, 'exportPdf'])->name('pdf');
         Route::get('/excel', [ReportExportController::class, 'exportExcel'])->name('excel');
+    });
+
+    // Detail Profil & Riwayat Pembelian Pelanggan (Khusus Admin)
+    Route::prefix('customers')->name('customers.')->group(function () {
+        Route::get('/{customer}/monthly-purchases', [CustomerController::class, 'monthlyPurchaseHistory'])
+            ->whereNumber('customer')
+            ->name('monthly-purchases');
+        Route::get('/{customer}', [CustomerController::class, 'show'])
+            ->whereNumber('customer')
+            ->name('show');
     });
 });
 
@@ -199,12 +222,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/{order}/cancel', [DeliveryController::class, 'cancel'])->name('cancel');
     });
 
-    // Endpoint Smart Search, Quick Add & Riwayat Pembelian Pelanggan (S3-BE-05, S3-BE-06 & S4-BE-07)
+    // Endpoint Smart Search & Quick Add Pelanggan untuk POS Kasir
     Route::prefix('customers')->name('customers.')->group(function () {
         Route::get('/search', [CustomerController::class, 'search'])->name('search');
         Route::post('/quick-add', [CustomerController::class, 'quickStore'])->name('quick-store');
-        Route::get('/{customer}/monthly-purchases', [CustomerController::class, 'monthlyPurchaseHistory'])->name('monthly-purchases');
-        Route::get('/{customer}', [CustomerController::class, 'show'])->name('show');
     });
 
     // Endpoint Status Stok & Low-Stock Alert Tutup Galon (S4-BE-06 / Tiket #76)

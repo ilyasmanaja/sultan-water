@@ -22,6 +22,12 @@ class DeliveryController extends Controller
             // Lock order untuk mencegah update bersamaan
             $lockedOrder = Order::where('id', $order->id)->lockForUpdate()->firstOrFail();
 
+            if ($lockedOrder->order_type !== 'pesan_antar') {
+                throw ValidationException::withMessages([
+                    'order' => ['Hanya pesanan pesan antar yang dapat diproses pengantarannya.'],
+                ]);
+            }
+
             $lockedOrder->transitionTo(Order::STATUS_DIANTAR);
 
             return response()->json([
@@ -45,7 +51,7 @@ class DeliveryController extends Controller
         Order $order,
         InventoryService $inventoryService
     ): JsonResponse {
-        $userId = auth()->id() ?? 1;
+        $userId = (int) auth()->id();
 
         return DB::transaction(function () use ($request, $order, $inventoryService, $userId) {
             // 1. Lock order beserta item dan produknya
@@ -53,6 +59,12 @@ class DeliveryController extends Controller
                 ->where('id', $order->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            if ($lockedOrder->order_type !== 'pesan_antar') {
+                throw ValidationException::withMessages([
+                    'order' => ['Hanya pesanan pesan antar yang dapat dikonfirmasi pengantarannya.'],
+                ]);
+            }
 
             // Validasi transisi status
             if (!$lockedOrder->canTransitionTo(Order::STATUS_SELESAI)) {
@@ -81,18 +93,27 @@ class DeliveryController extends Controller
                 $oldQty = (int) $mainItem->quantity;
                 $newQty = (int) $validated['actual_quantity'];
                 $deltaQty = $newQty - $oldQty;
+                $isNewGallon = $mainItem->product?->type === 'galon_baru';
 
-                // A. Penyesuaian Stok Tutup Galon berdasarkan selisih (delta)
+                if ($isNewGallon && ! empty($validated['gallon_action']) && $validated['gallon_action'] !== 'tidak_ada') {
+                    throw ValidationException::withMessages([
+                        'gallon_action' => ['Galon baru tidak dapat memakai opsi tukar, pinjam, atau kembalikan.'],
+                    ]);
+                }
+
+                // A. Penyesuaian Stok Tutup Galon (dan Armada G_total jika galon_baru) berdasarkan delta
                 if ($deltaQty > 0) {
-                    // Jika kurir membawa/mengisi lebih banyak galon, potong stok tutup tambahan
                     $inventoryService->deductCap($deltaQty, $lockedOrder->id, $userId);
+                    if ($isNewGallon) {
+                        $inventoryService->deductFleetTotal($deltaQty, $lockedOrder->id, $userId);
+                    }
                 } elseif ($deltaQty < 0) {
-                    // Jika pelanggan membeli lebih sedikit dari estimasi awal kasir, kembalikan stok tutup
+                    $refundQty = abs($deltaQty);
+
                     $capInventory = \App\Models\Inventory::where('item_type', InventoryService::ITEM_CAP)
                         ->lockForUpdate()
                         ->firstOrFail();
 
-                    $refundQty = abs($deltaQty);
                     $capInventory->quantity += $refundQty;
                     $capInventory->save();
 
@@ -100,10 +121,28 @@ class DeliveryController extends Controller
                         'inventory_id' => $capInventory->id,
                         'change_amount' => $refundQty,
                         'current_stock' => $capInventory->quantity,
-                        'reason' => 'penyesuaian_pengantaran',
+                        'reason' => 'rollback',
                         'order_id' => $lockedOrder->id,
                         'created_by' => $userId,
                     ]);
+
+                    if ($isNewGallon) {
+                        $fleetInventory = \App\Models\Inventory::where('item_type', InventoryService::ITEM_FLEET_TOTAL)
+                            ->lockForUpdate()
+                            ->firstOrFail();
+
+                        $fleetInventory->quantity += $refundQty;
+                        $fleetInventory->save();
+
+                        \App\Models\InventoryLog::create([
+                            'inventory_id' => $fleetInventory->id,
+                            'change_amount' => $refundQty,
+                            'current_stock' => $fleetInventory->quantity,
+                            'reason' => 'rollback',
+                            'order_id' => $lockedOrder->id,
+                            'created_by' => $userId,
+                        ]);
+                    }
                 }
 
                 // B. Penyesuaian Saldo Pinjaman Galon Pelanggan (Gp)

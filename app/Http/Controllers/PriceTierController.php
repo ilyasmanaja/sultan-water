@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\PriceTier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class PriceTierController extends Controller
@@ -40,26 +41,33 @@ class PriceTierController extends Controller
             'is_active.required' => 'Status aktif tier wajib ditentukan.',
         ]);
 
-        // Guard: Setiap kategori (applies_to) minimal harus memiliki 1 tier aktif
-        if (!$validated['is_active'] && $priceTier->is_active) {
-            $otherActiveCount = PriceTier::where('applies_to', $priceTier->applies_to)
-                ->where('is_active', true)
-                ->where('id', '!=', $priceTier->id)
-                ->count();
+        DB::transaction(function () use ($priceTier, $validated) {
+            $lockedTier = PriceTier::where('id', $priceTier->id)->lockForUpdate()->firstOrFail();
 
-            if ($otherActiveCount === 0) {
-                throw ValidationException::withMessages([
-                    'is_active' => [
-                        "Kategori {$priceTier->applies_to} minimal harus memiliki satu tier harga yang aktif.",
-                    ],
-                ]);
+            // Guard: Setiap kategori (applies_to) minimal harus memiliki 1 tier aktif
+            if (!$validated['is_active'] && $lockedTier->is_active) {
+                $otherActiveCount = PriceTier::where('applies_to', $lockedTier->applies_to)
+                    ->where('is_active', true)
+                    ->where('id', '!=', $lockedTier->id)
+                    ->lockForUpdate()
+                    ->count();
+
+                if ($otherActiveCount === 0) {
+                    throw ValidationException::withMessages([
+                        'is_active' => [
+                            "Kategori {$lockedTier->applies_to} minimal harus memiliki satu tier harga yang aktif.",
+                        ],
+                    ]);
+                }
             }
-        }
 
-        $priceTier->update([
-            'price'     => $validated['price'],
-            'is_active' => $validated['is_active'],
-        ]);
+            $lockedTier->update([
+                'price'     => $validated['price'],
+                'is_active' => $validated['is_active'],
+            ]);
+        });
+
+        $priceTier->refresh();
 
         return response()->json([
             'success' => true,
